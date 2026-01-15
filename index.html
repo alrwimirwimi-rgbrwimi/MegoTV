@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#010409">
+    <link rel="icon" type="image/png" href="https://cdn-icons-png.flaticon.com/512/716/716429.png">
+    
+    <title>لايف برو X | Live TV</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <!-- Google Cast SDK -->
+    <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap');
+        
+        body { 
+            font-family: 'Cairo', sans-serif; 
+            background-color: #010409; 
+            color: #e6edf3; 
+            margin: 0; 
+            overflow: hidden; 
+            height: 100vh;
+        }
+        
+        .channel-card {
+            background: linear-gradient(145deg, #0d1117, #161b22);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 1.25rem;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .channel-card:hover { 
+            transform: translateY(-5px); 
+            border-color: #38bdf8;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5);
+        }
+
+        .logo-container {
+            width: 100%; aspect-ratio: 1/1; background: #010409; border-radius: 1rem;
+            display: flex; align-items: center; justify-content: center; overflow: hidden;
+            margin-bottom: 0.75rem; border: 1px solid rgba(255, 255, 255, 0.03);
+        }
+
+        .logo-container img { width: 100%; height: 100%; object-fit: contain; padding: 8px; }
+
+        .page { display: none; height: 100vh; width: 100vw; flex-direction: column; }
+        .active-page { display: flex; }
+
+        google-cast-launcher {
+            width: 35px; height: 35px; background: rgba(255, 255, 255, 0.05);
+            border-radius: 50%; padding: 5px; cursor: pointer;
+        }
+
+        .custom-scroll::-webkit-scrollbar { width: 4px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #30363d; border-radius: 10px; }
+    </style>
+</head>
+<body>
+
+    <!-- القائمة الرئيسية -->
+    <div id="listPage" class="page active-page">
+        <nav class="h-20 border-b border-white/5 px-6 flex justify-between items-center bg-[#0d1117]">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center shadow-lg">
+                    <i class="fas fa-play text-white"></i>
+                </div>
+                <h1 class="text-lg font-bold">لايف برو <span class="text-blue-500">X</span></h1>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="clearStore()" class="bg-red-500/10 text-red-500 p-2 rounded-xl"><i class="fas fa-trash-alt"></i></button>
+                <button onclick="document.getElementById('addModal').classList.remove('hidden')" class="bg-blue-600 px-5 py-2 rounded-xl text-xs font-bold shadow-lg">إضافة قنوات</button>
+            </div>
+        </nav>
+
+        <div class="p-4">
+            <input type="text" id="searchInput" oninput="filterChannels()" placeholder="بحث عن قناة..." 
+                   class="w-full bg-[#0d1117] border border-white/10 rounded-2xl py-4 px-6 text-sm outline-none focus:border-blue-500">
+        </div>
+
+        <div class="flex-grow overflow-y-auto px-4 pb-10 custom-scroll">
+            <div id="channelsGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"></div>
+            <div id="emptyMsg" class="hidden text-center py-20 opacity-30">
+                <i class="fas fa-tv text-6xl mb-4"></i>
+                <p>القائمة فارغة، أضف روابطك للبدء</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- صفحة المشغل -->
+    <div id="playerPage" class="page bg-black">
+        <nav class="h-16 flex items-center justify-between px-4 bg-[#0d1117]">
+            <button onclick="goToList()" class="text-white bg-white/5 w-10 h-10 rounded-full flex items-center justify-center"><i class="fas fa-arrow-right"></i></button>
+            <span id="playerTitle" class="text-sm font-bold truncate">بث مباشر</span>
+            <google-cast-launcher></google-cast-launcher>
+        </nav>
+        <div class="flex-grow relative flex items-center justify-center bg-black">
+            <video id="videoElement" class="w-full h-full" controls playsinline></video>
+            <div id="videoLoader" class="absolute inset-0 bg-black flex flex-col items-center justify-center z-10 hidden">
+                <div class="w-12 h-12 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- مودال الإضافة -->
+    <div id="addModal" class="fixed inset-0 bg-black/95 z-[100] hidden flex items-center justify-center p-4 backdrop-blur-sm">
+        <div class="w-full max-w-lg bg-[#161b22] rounded-3xl p-6 border border-white/10">
+            <h3 class="text-xl font-bold mb-4">إضافة روابط</h3>
+            <textarea id="bulkInput" rows="10" class="w-full bg-black/50 rounded-2xl p-4 text-xs text-blue-400 font-mono outline-none mb-4" placeholder="ألصق الروابط هنا..."></textarea>
+            <div class="flex gap-3">
+                <button onclick="document.getElementById('addModal').classList.add('hidden')" class="flex-1 py-4 text-gray-400">إلغاء</button>
+                <button onclick="importChannels()" class="flex-1 py-4 bg-blue-600 rounded-2xl font-bold">حفظ</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('videoElement');
+        const hls = new Hls();
+        let channels = [];
+
+        window.__onGCastApiAvailable = function(isAvailable) {
+            if (isAvailable) {
+                cast.framework.CastContext.getInstance().setOptions({
+                    receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+                    autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
+                });
+            }
+        };
+
+        function importChannels() {
+            const input = document.getElementById('bulkInput').value;
+            if(!input) return;
+            let found = [];
+            const urlRegex = /(https?:\/\/[^\s"'<>]+)/g;
+            if(input.includes('#EXTINF')) {
+                const lines = input.split('\n');
+                let name = "", logo = "";
+                lines.forEach(line => {
+                    if(line.startsWith('#EXTINF')) {
+                        name = line.split(',')[1] || "قناة";
+                        const match = line.match(/tvg-logo="([^"]+)"/);
+                        logo = match ? match[1] : "";
+                    } else if(line.trim().startsWith('http')) {
+                        found.push({ id: Math.random(), name: name.trim(), url: line.trim(), logo: logo || "📺" });
+                        name = ""; logo = "";
+                    }
+                });
+            } else {
+                const matches = input.match(urlRegex);
+                if(matches) {
+                    matches.forEach((url, i) => {
+                        if(url.includes('.m3u8') || url.includes('.mp4')) {
+                            found.push({ id: Math.random(), name: "قناة " + (channels.length + i + 1), url: url, logo: "🔗" });
+                        }
+                    });
+                }
+            }
+            channels = [...found, ...channels];
+            localStorage.setItem('live_x_vFinal', JSON.stringify(channels));
+            render(channels);
+            document.getElementById('addModal').classList.add('hidden');
+        }
+
+        function render(list) {
+            const grid = document.getElementById('channelsGrid');
+            grid.innerHTML = '';
+            document.getElementById('emptyMsg').classList.toggle('hidden', list.length > 0);
+            list.forEach(ch => {
+                const card = document.createElement('div');
+                card.className = 'channel-card';
+                card.onclick = () => play(ch);
+                const logo = (ch.logo && ch.logo.startsWith('http')) ? `<img src="${ch.logo}" onerror="this.src='https://cdn-icons-png.flaticon.com/512/716/716429.png'">` : `<span class="text-4xl">${ch.logo || '📺'}</span>`;
+                card.innerHTML = `<div class="logo-container">${logo}</div><span class="text-[10px] font-bold truncate w-full text-center">${ch.name}</span>`;
+                grid.appendChild(card);
+            });
+        }
+
+        function play(ch) {
+            document.getElementById('listPage').classList.remove('active-page');
+            document.getElementById('playerPage').classList.add('active-page');
+            document.getElementById('playerTitle').innerText = ch.name;
+            document.getElementById('videoLoader').classList.remove('hidden');
+            if (Hls.isSupported()) {
+                hls.loadSource(ch.url);
+                hls.attachMedia(video);
+                hls.on(Hls.Events.MANIFEST_PARSED, () => { video.play(); document.getElementById('videoLoader').classList.add('hidden'); });
+            } else {
+                video.src = ch.url;
+                video.play();
+                document.getElementById('videoLoader').classList.add('hidden');
+            }
+        }
+
+        function goToList() {
+            video.pause();
+            video.src = "";
+            document.getElementById('playerPage').classList.remove('active-page');
+            document.getElementById('listPage').classList.add('active-page');
+        }
+
+        function clearStore() { if(confirm('مسح الكل؟')) { channels = []; localStorage.removeItem('live_x_vFinal'); render([]); } }
+        function filterChannels() {
+            const q = document.getElementById('searchInput').value.toLowerCase();
+            render(channels.filter(c => c.name.toLowerCase().includes(q)));
+        }
+
+        window.onload = () => {
+            const saved = localStorage.getItem('live_x_vFinal');
+            if(saved) { channels = JSON.parse(saved); render(channels); }
+        };
+    </script>
+</body>
+</html>
+
